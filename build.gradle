@@ -1,0 +1,48 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+// JitPack coordinates: com.github.EngineeringOV:cache-control:<tag>
+group = 'com.github.EngineeringOV'
+version = '0.1.0'
+
+repositories {
+    mavenCentral()
+}
+
+// No runtime dependencies: only the JDK (Swing included).
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+// java -jar build/libs/cache-control-<version>.jar opens the manager window on its own.
+jar {
+    manifest {
+        attributes 'Main-Class': 'cachecontrol.CacheControl'
+    }
+}
+
+test {
+    useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            artifactId = 'cache-control'
+            from components.java
+        }
+    }
+}
