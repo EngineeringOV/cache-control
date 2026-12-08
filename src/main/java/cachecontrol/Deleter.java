@@ -85,7 +85,7 @@ final class Deleter {
             }
             String blocked = blockReason(e, p, protectedRoots, trackedByRepo, index);
             long[] sm = PathUtil.sizeAndMtime(p);
-            boolean changed = sm[0] != e.size || sm[1] != e.lastWrite;
+            boolean changed = (e.size >= 0 && sm[0] != e.size) || sm[1] != e.lastWrite; // size -1: not measured yet
             items.add(new Item(e, Action.DELETE, blocked, changed, others, program));
         }
         return items;
@@ -184,7 +184,8 @@ final class Deleter {
                                 throw new IOException("could not move to the recycle bin");
                         } else PathUtil.deleteRecursively(p);
                         index.remove(List.of(key));
-                        bytes += it.entry.size;
+                        if (it.entry.dir) index.markGoneBelow(key);
+                        bytes += Math.max(0, it.entry.size);
                         deleted++;
                     } catch (IOException | RuntimeException ex) {
                         errors.add(it.entry.path + ": " + ex.getMessage());

@@ -72,7 +72,7 @@ final class Index {
     }
 
     final Path home, file, lockFile;
-    private Map<String, Entry> entries = new HashMap<>();
+    private TreeMap<String, Entry> entries = new TreeMap<>();
     private Map<String, Program> programs = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private Map<String, String> settings = new TreeMap<>();
     private final Set<String> dirty = new HashSet<>();
@@ -101,16 +101,19 @@ final class Index {
     // ---------------------------------------------------------------- changes
 
     /**
-     * Adds or updates an entry.
+     * Adds or updates an entry. A recorded folder absorbs the entries below it that have the same type and programs:
+     * it already counts them.
      *
+     * @param size    -1 if not known yet (see {@link #updateSize}); an existing entry keeps its size then
      * @param type    null keeps the current type (OTHER for new entries); ignored if the type was set by hand
      * @param program null to not attribute it to a program
      */
-    synchronized Entry record(String path, boolean dir, long size, long mtime, Type type, String program,
+    synchronized Entry record(String path, boolean dir, long size, long mtime, FileKind type, String program,
                               Entry.Source source) {
         String key = PathUtil.key(path);
         long now = System.currentTimeMillis();
         Entry e = entries.get(key);
+        if (size < 0) size = e != null && e.size >= 0 ? e.size : -1;
         if (e == null) {
             e = new Entry(path);
             e.source = source;
@@ -134,10 +137,91 @@ final class Index {
         e.updated = now;
         removed.remove(key);
         dirty.add(key);
+        if (dir && source == Entry.Source.RECORDED && program != null) absorbBelow(key, e);
         return e;
     }
 
-    synchronized void setType(Collection<String> keys, Type type) {
+    /** Drops entries inside {@code folder} that say nothing more than the folder does. */
+    private void absorbBelow(String key, Entry folder) {
+        List<String> gone = new ArrayList<>();
+        for (Map.Entry<String, Entry> c : below(key).entrySet()) {
+            Entry e = c.getValue();
+            if (e.type == folder.type && !e.typeManual && e.source == Entry.Source.RECORDED
+                    && folder.programs.containsAll(e.programs)) gone.add(c.getKey());
+        }
+        if (!gone.isEmpty()) remove(gone);
+    }
+
+    /** Entries strictly inside the folder with this key. */
+    private Map<String, Entry> below(String key) {
+        return entries.subMap(key + "/", true, key + "0", false); // '0' sorts right after '/'
+    }
+
+    /**
+     * A write inside a folder this program already tracks with the same type (or with no type asked for) is folded
+     * into that folder instead of getting its own entry: only its last write time changes, and its size is counted
+     * again later.
+     *
+     * @return the folder's key, or null if the path gets its own entry
+     */
+    synchronized String foldIntoFolder(String path, FileKind type, String program, long mtime) {
+        String key = PathUtil.key(path);
+        if (entries.containsKey(key)) return null;
+        for (int i = key.lastIndexOf('/'); i > 0; i = key.lastIndexOf('/', i - 1)) {
+            Entry f = entries.get(key.substring(0, i));
+            if (f == null) continue;
+            if (!f.dir || f.gone || !f.programs.contains(program) || (type != null && type != f.type)) return null;
+            f.lastWrite = Math.max(f.lastWrite, mtime > 0 ? mtime : System.currentTimeMillis());
+            touch(f.key(), f);
+            return f.key();
+        }
+        return null;
+    }
+
+    /** Fills in a size measured later (sizes of folders are measured lazily). */
+    synchronized void updateSize(String key, long size, long mtime) {
+        Entry e = entries.get(key);
+        if (e == null || (e.size == size && e.lastWrite >= mtime)) return;
+        e.size = size;
+        e.lastWrite = Math.max(e.lastWrite, mtime);
+        touch(key, e);
+    }
+
+    /** After a folder is deleted, the entries inside it are gone too. */
+    synchronized void markGoneBelow(String key) {
+        for (Map.Entry<String, Entry> c : below(key).entrySet())
+            if (!c.getValue().gone) {
+                c.getValue().gone = true;
+                touch(c.getKey(), c.getValue());
+            }
+    }
+
+    /** Stops tracking a path for a program; the entry is dropped once no program uses it. */
+    synchronized void untrack(String key, String program) {
+        Entry e = entries.get(key);
+        if (e == null) return;
+        if (program != null && e.programs.size() > 1 && e.programs.contains(program)) removeProgram(key, program);
+        else remove(List.of(key));
+    }
+
+    /**
+     * Keys of the entries that sit inside another entry of the same list. Totals skip them so a folder and the files
+     * tracked inside it aren't counted twice.
+     */
+    static Set<String> nested(Collection<Entry> list) {
+        Set<String> keys = new HashSet<>();
+        for (Entry e : list) if (!e.gone) keys.add(e.key());
+        Set<String> out = new HashSet<>();
+        for (String k : keys)
+            for (int i = k.lastIndexOf('/'); i > 0; i = k.lastIndexOf('/', i - 1))
+                if (keys.contains(k.substring(0, i))) {
+                    out.add(k);
+                    break;
+                }
+        return out;
+    }
+
+    synchronized void setType(Collection<String> keys, FileKind type) {
         for (String k : keys) {
             Entry e = entries.get(k);
             if (e == null) continue;
@@ -253,7 +337,7 @@ final class Index {
             Files.createDirectories(home);
             try (FileChannel ch = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  FileLock ignored = ch.lock()) {
-                Map<String, Entry> diskEntries = new HashMap<>();
+                TreeMap<String, Entry> diskEntries = new TreeMap<>();
                 Map<String, Program> diskPrograms = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
                 Map<String, String> diskSettings = new TreeMap<>();
                 read(diskEntries, diskPrograms, diskSettings);

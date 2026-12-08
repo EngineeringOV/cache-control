@@ -124,7 +124,7 @@ final class ManagerWindow extends JFrame {
 
         // ---- filters
         typeBox.addItem(ALL_TYPES);
-        for (cachecontrol.Type t : cachecontrol.Type.values()) typeBox.addItem(t);
+        for (FileKind t : FileKind.values()) typeBox.addItem(t);
         programBox.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int i, boolean sel, boolean focus) {
@@ -241,7 +241,26 @@ final class ManagerWindow extends JFrame {
         background("Loading...", () -> {
             index.sync();
             return null;
-        }, r -> {});
+        }, r -> measure());
+    }
+
+    /** Sizes are fetched lazily: folders (and anything recorded without a size) are measured when shown. */
+    private void measure() {
+        background("Measuring folders...", () -> {
+            measureSizes(index);
+            index.sync();
+            return null;
+        }, r -> reload());
+    }
+
+    static void measureSizes(Index index) {
+        for (Entry e : index.entries()) {
+            if (e.gone || !(e.dir || e.size < 0)) continue;
+            Path p = Path.of(e.path);
+            if (!Files.exists(p)) continue;
+            long[] sm = PathUtil.sizeAndMtime(p);
+            index.updateSize(e.key(), sm[0], sm[1]);
+        }
     }
 
     private JButton button(String text, Runnable action) {
@@ -281,7 +300,10 @@ final class ManagerWindow extends JFrame {
 
         programSizes.clear();
         for (Index.Program p : index.programs()) programSizes.put(p.name, 0L);
-        for (Entry e : all) for (String p : e.programs) programSizes.merge(p, e.gone ? 0 : e.size, Long::sum);
+        Set<String> nested = Index.nested(all);
+        for (Entry e : all)
+            if (!e.gone && !nested.contains(e.key()))
+                for (String p : e.programs) programSizes.merge(p, Math.max(0, e.size), Long::sum);
         Object current = programBox.getSelectedItem();
         updatingCombo = true;
         programBox.removeAllItems();
@@ -301,14 +323,14 @@ final class ManagerWindow extends JFrame {
         return p == null || p.equals(ALL_PROGRAMS) ? null : (String) p;
     }
 
-    private cachecontrol.Type selectedType() {
-        return typeBox.getSelectedItem() instanceof cachecontrol.Type t ? t : null;
+    private FileKind selectedType() {
+        return typeBox.getSelectedItem() instanceof FileKind t ? t : null;
     }
 
     /** Everything the dropdowns and search select (gone entries only when shown). */
     private Predicate<Entry> filter() {
         String program = selectedProgram();
-        cachecontrol.Type type = selectedType();
+        FileKind type = selectedType();
         int source = sourceBox.getSelectedIndex();
         String q = search.getText().strip().toLowerCase(Locale.ROOT);
         boolean gone = showGone.isSelected();
@@ -326,11 +348,12 @@ final class ManagerWindow extends JFrame {
         List<Entry> rows = all.stream().filter(filter()).toList();
         model.setRows(rows);
         long total = 0;
-        Map<cachecontrol.Type, Long> byType = new EnumMap<>(cachecontrol.Type.class);
+        Map<FileKind, Long> byType = new EnumMap<>(FileKind.class);
+        Set<String> nested = Index.nested(rows); // a folder already counts the items inside it
         for (Entry e : rows) {
-            if (e.gone) continue;
-            total += e.size;
-            byType.merge(e.type, e.size, Long::sum);
+            if (e.gone || nested.contains(e.key())) continue;
+            total += Math.max(0, e.size);
+            byType.merge(e.type, Math.max(0, e.size), Long::sum);
         }
         StringBuilder sb = new StringBuilder();
         sb.append(rows.size()).append(rows.size() == 1 ? " item, " : " items, ").append(PathUtil.humanSize(total));
@@ -428,6 +451,7 @@ final class ManagerWindow extends JFrame {
     private void refresh() {
         background("Checking files...", () -> {
             for (Entry e : index.entries()) index.setGone(e.key(), !Files.exists(Path.of(e.path)));
+            measureSizes(index);
             index.sync();
             return null;
         }, r -> reload());
@@ -446,11 +470,11 @@ final class ManagerWindow extends JFrame {
             JOptionPane.showMessageDialog(this, "Select one or more rows first.");
             return;
         }
-        JComboBox<cachecontrol.Type> box = new JComboBox<>(cachecontrol.Type.values());
+        JComboBox<FileKind> box = new JComboBox<>(FileKind.values());
         box.setSelectedItem(sel.get(0).type);
-        if (JOptionPane.showConfirmDialog(this, box, "Type for " + sel.size() + " item(s)", JOptionPane.OK_CANCEL_OPTION)
+        if (JOptionPane.showConfirmDialog(this, box, "FileKind for " + sel.size() + " item(s)", JOptionPane.OK_CANCEL_OPTION)
                 != JOptionPane.OK_OPTION) return;
-        index.setType(keys(sel), (cachecontrol.Type) box.getSelectedItem());
+        index.setType(keys(sel), (FileKind) box.getSelectedItem());
         syncThenReload("Saving...");
     }
 
@@ -517,13 +541,13 @@ final class ManagerWindow extends JFrame {
     }
 
     private void deleteType() {
-        JComboBox<cachecontrol.Type> box = new JComboBox<>(cachecontrol.Type.values());
-        box.setSelectedItem(selectedType() != null ? selectedType() : cachecontrol.Type.CACHE);
+        JComboBox<FileKind> box = new JComboBox<>(FileKind.values());
+        box.setSelectedItem(selectedType() != null ? selectedType() : FileKind.CACHE);
         String program = selectedProgram();
         String scope = program == null ? "all programs" : program;
         if (JOptionPane.showConfirmDialog(this, box, "Delete all of type (" + scope + ")", JOptionPane.OK_CANCEL_OPTION)
                 != JOptionPane.OK_OPTION) return;
-        cachecontrol.Type t = (cachecontrol.Type) box.getSelectedItem();
+        FileKind t = (FileKind) box.getSelectedItem();
         bulkDelete(e -> (program == null || e.programs.contains(program)) && e.type == t, program,
                 "Delete all " + t + " for " + scope);
     }
