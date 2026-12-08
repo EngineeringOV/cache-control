@@ -114,6 +114,11 @@ class V2Test {
     @Test
     void offWhileTestsRun() throws Exception {
         assertTrue(Tracker.isOff());
+        boolean[] onPoolThread = {false};
+        Thread t = new Thread(() -> onPoolThread[0] = Tracker.isOff()); // no JUnit frames on this stack
+        t.start();
+        t.join();
+        assertTrue(onPoolThread[0]);
         assertFalse(CacheControl.isTracking());
         Path f = CacheControl.writeStringAtomic(tmp.resolve("a.txt"), "hello", FileKind.CONFIG);
         assertEquals("hello", Files.readString(f));
