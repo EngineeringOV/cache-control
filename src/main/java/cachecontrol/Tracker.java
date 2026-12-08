@@ -51,18 +51,26 @@ final class Tracker {
     }
 
     /**
-     * Off with {@code -Dcachecontrol.off=true}, and by default while unit tests run (JUnit, TestNG or Spock on the
-     * stack), so tests don't fill the user's index. {@code -Dcachecontrol.off=false} forces it on.
+     * Off with {@code -Dcachecontrol.off=true}, and by default while tests run, so they don't fill the user's index:
+     * when the JVM was started by a test runner (Gradle's test worker, Maven Surefire, IntelliJ, Eclipse, the JUnit
+     * console), when the JUnit Platform launcher is on the class path, or when JUnit, TestNG or Spock is on the calling
+     * stack. Thread pools that tests start are covered by the first two. {@code -Dcachecontrol.off=false} forces it on.
      */
     static boolean isOff() {
         String p = System.getProperty("cachecontrol.off");
         if (p != null && !p.isBlank()) return !p.strip().equalsIgnoreCase("false");
+        String cmd = System.getProperty("sun.java.command", "");
+        for (String runner : TEST_RUNNERS) if (cmd.contains(runner)) return true;
+        if (ClassLoader.getSystemResource("org/junit/platform/launcher/Launcher.class") != null) return true;
         return StackWalker.getInstance().walk(s -> s.anyMatch(f -> {
             String c = f.getClassName();
             return c.startsWith("org.junit.") || c.startsWith("junit.framework.") || c.startsWith("org.testng.")
                     || c.startsWith("org.spockframework.");
         }));
     }
+
+    private static final String[] TEST_RUNNERS = {"GradleWorkerMain", "surefire", "ForkedBooter", "JUnitStarter",
+            "RemoteTestRunner", "junit-platform-console", "org.junit.platform.console", "org.testng.TestNG"};
 
     final Index index = Index.get();
     final Path root;
