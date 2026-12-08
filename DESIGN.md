@@ -28,7 +28,7 @@ repositories {
     maven { url 'https://jitpack.io' }
 }
 dependencies {
-    implementation 'com.github.EngineeringOV:cache-control:v0.2.0'
+    implementation 'com.github.EngineeringOV:cache-control:v0.1.0'
 }
 ```
 
@@ -44,11 +44,11 @@ Maven:
 <dependency>
   <groupId>com.github.EngineeringOV</groupId>
   <artifactId>cache-control</artifactId>
-  <version>v0.2.0</version>
+  <version>v0.1.0</version>
 </dependency>
 ```
 
-- Releases are git tags (`v0.1.0`, `v0.2.0`, ...). Programs pin a tag.
+- Releases are git tags (`v0.1.0`, `v0.1.0`, ...). Programs pin a tag.
 - While developing, use `main-SNAPSHOT` or a local composite build (`includeBuild '../CacheControl'` in `settings.gradle`) so changes show up without tagging.
 - Alternative considered: GitHub Packages. Rejected because it needs a token even to read public packages.
 

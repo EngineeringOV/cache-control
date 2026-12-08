@@ -5,7 +5,7 @@ plugins {
 
 // JitPack coordinates: com.github.EngineeringOV:cache-control:<tag>
 group = 'com.github.EngineeringOV'
-version = '0.2.0'
+version = '0.1.0'
 
 repositories {
     mavenCentral()
