@@ -6,7 +6,7 @@ Tracks the files our Java programs write (caches, configs, logs, downloads, buil
 
 ```groovy
 repositories { maven { url 'https://jitpack.io' } }
-dependencies { implementation 'com.github.EngineeringOV:cache-control:v0.2.0' }
+dependencies { implementation 'com.github.EngineeringOV:cache-control:v0.1.0' }
 ```
 
 While working on CacheControl itself, use `includeBuild '../cache-control'` in the program's `settings.gradle` together with `implementation 'com.github.EngineeringOV:cache-control'`.
@@ -32,7 +32,7 @@ Tracking is off while JUnit, TestNG or Spock tests run, so tests don't fill your
 
 ```
 gradlew build
-java -jar build/libs/cache-control-0.2.0.jar
+java -jar build/libs/cache-control-0.1.0.jar
 ```
 
 Use **Discover...** and pick the folder that holds your projects. Discovered items start as unconfirmed, and bulk deletes skip them until you confirm them.
@@ -40,10 +40,10 @@ Use **Discover...** and pick the folder that holds your projects. Discovered ite
 Without a display (or with arguments) it is a command line:
 
 ```
-java -jar cache-control-0.2.0.jar list --program YTV --type CACHE,TEMP
-java -jar cache-control-0.2.0.jar programs
-java -jar cache-control-0.2.0.jar clean --type TEMP --older 7d --permanent
-java -jar cache-control-0.2.0.jar help
+java -jar cache-control-0.1.0.jar list --program YTV --type CACHE,TEMP
+java -jar cache-control-0.1.0.jar programs
+java -jar cache-control-0.1.0.jar clean --type TEMP --older 7d --permanent
+java -jar cache-control-0.1.0.jar help
 ```
 
 Programs can expose it too: `CacheControl.cli(args)` runs the same commands.
