@@ -49,6 +49,15 @@ final class PathUtil {
         return false;
     }
 
+    /** Modification time of the file or folder itself (no walk), 0 if unknown. */
+    static long mtime(Path p) {
+        try {
+            return Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis();
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
     /** Size and newest modification time of a file, or of everything below a directory. */
     static long[] sizeAndMtime(Path p) {
         long[] r = {0, 0};
@@ -101,6 +110,7 @@ final class PathUtil {
     }
 
     static String humanSize(long bytes) {
+        if (bytes < 0) return "...";
         if (bytes < 1024) return bytes + " B";
         String[] units = {"KB", "MB", "GB", "TB"};
         double v = bytes;
@@ -110,5 +120,27 @@ final class PathUtil {
             u++;
         } while (v >= 1024 && u < units.length - 1);
         return String.format(Locale.ROOT, v < 10 ? "%.1f %s" : "%.0f %s", v, units[u]);
+    }
+
+    /** "2GB", "500 MB", "1.5g", "1024" (bytes). @throws IllegalArgumentException if it isn't a size */
+    static long parseSize(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([kmgt]?)i?b?\\s*")
+                .matcher(s);
+        if (!m.matches()) throw new IllegalArgumentException("not a size: " + s);
+        int pow = "BKMGT".indexOf(m.group(2).isEmpty() ? "B" : m.group(2).toUpperCase(Locale.ROOT));
+        return (long) (Double.parseDouble(m.group(1)) * Math.pow(1024, pow));
+    }
+
+    /** "7d", "12h", "30m", "2w" as millis. @throws IllegalArgumentException if it isn't a duration */
+    static long parseAge(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\s*([0-9]+)\\s*([mhdw])\\s*").matcher(s);
+        if (!m.matches()) throw new IllegalArgumentException("not an age (like 7d, 12h, 30m): " + s);
+        long unit = switch (m.group(2).toLowerCase(Locale.ROOT)) {
+            case "m" -> 60_000L;
+            case "h" -> 3_600_000L;
+            case "d" -> 86_400_000L;
+            default -> 7 * 86_400_000L;
+        };
+        return Long.parseLong(m.group(1)) * unit;
     }
 }

@@ -14,8 +14,8 @@ final class Entry {
 
     final String path;
     final Set<String> programs = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    Type type = Type.OTHER;
-    /** Type was set by hand in the window; automatic classification no longer changes it. */
+    FileKind type = FileKind.OTHER;
+    /** FileKind was set by hand in the window; automatic classification no longer changes it. */
     boolean typeManual;
     boolean dir;
     long size;
@@ -92,7 +92,7 @@ final class Entry {
         if (!(p instanceof String s) || s.isEmpty()) return null;
         Entry e = new Entry(s);
         if (m.get("programs") instanceof List<?> l) for (Object o : l) if (o instanceof String n) e.programs.add(n);
-        e.type = Type.parse(str(m.get("type")), Type.OTHER);
+        e.type = FileKind.parse(str(m.get("type")), FileKind.OTHER);
         e.typeManual = Boolean.TRUE.equals(m.get("typeManual"));
         e.dir = Boolean.TRUE.equals(m.get("dir"));
         e.size = m.get("size") instanceof Number n ? n.longValue() : 0;

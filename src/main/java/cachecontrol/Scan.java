@@ -22,7 +22,7 @@ final class Scan {
     private Scan() {}
 
     /** A file, or a folder counted as one item. */
-    record Found(String path, boolean dir, long size, long mtime, Type hint) {}
+    record Found(String path, boolean dir, long size, long mtime, FileKind hint) {}
 
     /** Folder names at the top of a project that are build output, used when the folder isn't a git repo. */
     private static final Set<String> OUTPUT_DIRS = Set.of("bin", "out", "build", "target", ".gradle");
@@ -60,15 +60,15 @@ final class Scan {
         return new ArrayList<>(out.values());
     }
 
-    /** Type for a found item: rules first, then the location hint, then the built-in classifier. */
-    static Type typeOf(Found f, Rules rules, Path root) {
-        Type t = rules.typeFor(f.path);
+    /** FileKind for a found item: rules first, then the location hint, then the built-in classifier. */
+    static FileKind typeOf(Found f, Rules rules, Path root) {
+        FileKind t = rules.typeFor(f.path);
         if (t != null) return t;
         if (f.hint != null) return f.hint;
         return Classifier.classify(f.path, root == null ? null : PathUtil.norm(root));
     }
 
-    private static void add(Map<String, Found> out, Path p, Type hint) {
+    private static void add(Map<String, Found> out, Path p, FileKind hint) {
         if (!Files.exists(p)) return;
         long[] sm = PathUtil.sizeAndMtime(p);
         String n = PathUtil.norm(p);
@@ -96,15 +96,15 @@ final class Scan {
     static void outsideLocations(String program, Map<String, Found> out) {
         if (program == null || program.isBlank()) return;
         String appData = System.getenv("APPDATA"), local = System.getenv("LOCALAPPDATA");
-        if (appData != null) add(out, Path.of(appData, program), Type.CONFIG);
-        if (local != null) add(out, Path.of(local, program), Type.CACHE);
-        add(out, Path.of(System.getProperty("user.home"), "." + program), Type.CONFIG);
+        if (appData != null) add(out, Path.of(appData, program), FileKind.CONFIG);
+        if (local != null) add(out, Path.of(local, program), FileKind.CACHE);
+        add(out, Path.of(System.getProperty("user.home"), "." + program), FileKind.CONFIG);
 
         if (program.length() < 3) return; // too short a prefix to say anything about temp files
         String prefix = program.toLowerCase(Locale.ROOT);
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(Path.of(System.getProperty("java.io.tmpdir")))) {
             for (Path p : ds)
-                if (p.getFileName().toString().toLowerCase(Locale.ROOT).startsWith(prefix)) add(out, p, Type.TEMP);
+                if (p.getFileName().toString().toLowerCase(Locale.ROOT).startsWith(prefix)) add(out, p, FileKind.TEMP);
         } catch (IOException ignored) {
             // no temp folder
         }
