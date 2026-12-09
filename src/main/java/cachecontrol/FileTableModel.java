@@ -7,7 +7,7 @@ import javax.swing.table.AbstractTableModel;
 /** Rows of the manager window's table: the entries that pass the current filters. */
 final class FileTableModel extends AbstractTableModel {
     static final int PATH = 0, PROGRAMS = 1, TYPE = 2, SIZE = 3, LAST_WRITE = 4, SOURCE = 5;
-    private static final String[] NAMES = {"Path", "Program", "Type", "Size", "Last write", "Source"};
+    private static final String[] NAMES = {"Path", "Program", "FileKind", "Size", "Last write", "Source"};
 
     private List<Entry> rows = new ArrayList<>();
 
@@ -43,7 +43,7 @@ final class FileTableModel extends AbstractTableModel {
     public Class<?> getColumnClass(int c) {
         return switch (c) {
             case SIZE, LAST_WRITE -> Long.class;
-            case TYPE -> Type.class;
+            case TYPE -> FileKind.class;
             default -> String.class;
         };
     }

@@ -18,7 +18,7 @@ Out of scope: git pull and git push. They stay manual.
 
 - CacheControl has its own GitHub repo: `https://github.com/EngineeringOV/cache-control`.
 - It uses a plain Gradle build with Java 17+ and produces one jar.
-- Programs fetch the library at build time from **JitPack**, which builds straight from GitHub tags. There is no separate publishing step.
+- Programs fetch the library at build time from **JitPack**, which builds straight from GitHub tags. There is no separate publishing step. The repo is public: JitPack serves private repos only on a paid plan, with a token.
 
 Gradle:
 
@@ -48,7 +48,7 @@ Maven:
 </dependency>
 ```
 
-- Releases are git tags (`v0.1.0`, `v0.2.0`, ...). Programs pin a tag.
+- Releases are git tags (`v0.1.0`, `v0.1.0`, ...). Programs pin a tag.
 - While developing, use `main-SNAPSHOT` or a local composite build (`includeBuild '../CacheControl'` in `settings.gradle`) so changes show up without tagging.
 - Alternative considered: GitHub Packages. Rejected because it needs a token even to read public packages.
 
@@ -58,27 +58,29 @@ There is no init call. `CacheControl` is a lazy singleton: the first call to any
 
 ```java
 // write through CacheControl (recorded automatically)
-CacheControl.write(Path.of("cache/thumbs/abc.png"), bytes, Type.CACHE);
-try (OutputStream out = CacheControl.newOutputStream(Path.of("config.cfg"), Type.CONFIG)) { ... }
+CacheControl.write(Path.of("cache/thumbs/abc.png"), bytes, FileKind.CACHE);
+try (OutputStream out = CacheControl.newOutputStream(Path.of("config.cfg"), FileKind.CONFIG)) { ... }
 
 // file written some other way (library, ProcessBuilder, native code)
-CacheControl.track(Path.of("downloads/video.mp4"), Type.USER_DATA);
+CacheControl.track(Path.of("downloads/video.mp4"), FileKind.USER_DATA);
 
 // open the manager window, e.g. from a menu item or dropdown
 menuItem.addActionListener(e -> CacheControl.openWindow());
 ```
 
-- **Program name**: defaults to the program root's folder name, which is the same name Discover uses, so recorded and discovered files end up under one program. Override it with `-Dcachecontrol.program=YTV`.
-- **Program root**: defaults to the working directory, or the nearest parent folder that has a `.git`. Override it with `-Dcachecontrol.root=...`.
+- **Program root**: the git repo the program's code (its jar or classes folder, from `sun.java.command`) lives in; for a jar outside any repo, the jar's folder; failing both, the working directory's repo or the working directory. Starting a program from some other folder no longer changes it.
+- **Program name**: the root's folder name, which is the same name Discover uses, so recorded and discovered files end up under one program. A jar outside any repo is named by its manifest (`CacheControl-Program`, else `Implementation-Title`) or its file name without the version.
+- **Naming it yourself**: `CacheControl.setProgram("realmmover")` (optionally with a root) first thing in `main`, before any other call; or `-Dcachecontrol.program=...` / `-Dcachecontrol.root=...`. A `CacheControl-Program` manifest attribute also wins inside a repo. Sub-programs of a monorepo use this.
+- **Tests**: tracking is off when the first call comes from a JUnit, TestNG or Spock test, so test runs don't fill the user's index. The methods still write; they just don't record. `-Dcachecontrol.off=true|false` forces it either way.
 - **Shutdown hook**: registered on first use. It runs the end-of-run scan (section 4) and saves the index.
-- `Type` can be left out. The type rules then decide (section 6).
+- `FileKind` can be left out. The type rules then decide (section 6).
 - All methods are thread-safe. Recording is cheap: entries go to an in-memory map, which is saved in the background every few seconds and at shutdown.
 
 ## 4. Recording
 
 There are two layers, because no single method catches everything.
 
-1. **Explicit calls**: `write`, `writeString`, `newOutputStream`, `newBufferedWriter`, `createDirectories`, `copy`, `move` and `track`. These are exact and carry a type. They are the main way files get recorded.
+1. **Explicit calls**: `write`, `writeString`, `writeAtomic`, `writeStringAtomic`, `newOutputStream`, `newBufferedWriter`, `createDirectories`, `createTempFile`, `createTempDirectory`, `copy`, `move` and `track`. These are exact and carry a type. They are the main way files get recorded. `untrack` and `delete` (delete and forget) take entries out again.
 2. **Scans**: on first use (in the background), CacheControl takes a snapshot of the program's known locations. At shutdown it scans them again and records whatever is new or changed compared with the snapshot:
    - the program root: its untracked and ignored paths from `git status` (or known output folder names when it isn't a repo)
    - `%APPDATA%\<program>`, `%LOCALAPPDATA%\<program>`, `~/.<program>`
@@ -88,6 +90,12 @@ There are two layers, because no single method catches everything.
    Files found this way catch writes that bypass the API, such as third-party libraries, native code, child processes and runtime dependency downloads.
 
 Folders that are untracked or ignored as a whole (for example `build/` or `downloads/`), and the AppData and home folders, are stored as one entry each, with their total size. This keeps the index small and matches how they are usually deleted.
+
+**Folding**: a write inside a folder the program already tracks, with the same type or with no type given, doesn't get its own entry: it only moves the folder's last write time. Tracking a folder likewise absorbs the same-type entries of that program already inside it. So `createDirectories(assets, DEPENDENCY)` once, and thousands of downloads into it stay one entry. A write of another type (a crash dump in a data folder) keeps its own entry; totals count it once (the folder already contains it), and deleting the folder marks it gone.
+
+**Lazy sizes**: tracking a folder only records the path (size `-1`, unknown). Its size is measured later, off the program's thread: by the background saver before the next save, and by the window when it opens or refreshes.
+
+**Temp files**: TEMP entries recorded in this run are dropped from the index once their files are gone, so short-lived temp files don't pile up as gone entries.
 
 **Limits**: writes outside the scanned locations that don't go through the API are missed. Add the location to the program's rules or call `track()`. Shared caches such as `~/.gradle` and `~/.m2` are not attributed by scanning, because every program uses them. They can be added with explicit rules if wanted.
 
@@ -104,8 +112,11 @@ The **Discover** button in the window builds entries for files that programs wro
   include  downloads/**          USER_DATA
   include  %LOCALAPPDATA%/ytv/** CACHE
   exclude  presets/**
+  limit    CACHE 2GB
+  expire   TEMP  7d
   ```
 
+- **Cleanup lines**: `limit KIND SIZE` deletes the oldest items of that kind (or `ALL`) until they fit; `expire KIND AGE` (`30m`, `12h`, `7d`, `2w`) deletes items not written for that long. They run when the program exits (not at start, when it may be reading its cache) and on demand with `cache-control rules --program NAME`. They delete for good, only items that program alone uses, only confirmed ones, and leave out items changed since they were recorded; all the safety checks of section 9 apply.
 - Discovered files get `source = DISCOVERED` and show up in the window with a marker. Bulk deletes ("all of type", "all for program") skip them until you **confirm** them, either per file or with "confirm all shown". Single-file delete always works.
 - Running Discover again only adds new files and updates size and date on existing ones. It never removes entries.
 
@@ -156,6 +167,7 @@ One shared index for all programs, at `~/.cachecontrol/index.json`:
 ```
 
 - Paths are absolute and normalized: forward slashes, and drive letters compared case-insensitively on Windows.
+- `size` is `-1` while a folder hasn't been measured yet (section 4).
 - Several programs can run at once:
   - Writes take an OS file lock (`FileChannel.lock()` on `index.lock`).
   - Each program reads the file again, merges its own changes in, then writes to a temp file and renames it over the index.
@@ -176,7 +188,8 @@ Layout:
   - Search field that filters on path.
   - Checkbox to show files that are gone.
 - **Table**: path, program(s), type, size, last write, source. Sortable columns, multi-select, double-click to open the containing folder.
-- **Summary row**: total size and file count for the current filter, plus a breakdown by type.
+- **Summary row**: total size and file count for the current filter, plus a breakdown by type. Items inside another shown item aren't counted twice.
+- **Sizes**: folders are measured in the background when the window opens ("..." until then) and on Refresh.
 - **Buttons and actions**:
   - Discover
   - Delete selected
@@ -188,6 +201,21 @@ Layout:
   - Edit rules... (per program)
   - Refresh, which checks the disk again for size and gone status
 - A right-click menu on rows has the same actions as the buttons.
+
+### Command line
+
+Without a display, or with arguments, `java -jar cache-control.jar` is a text-mode manager (`CacheControl.cli(args)` lets a program offer the same):
+
+```
+list      [--program P] [--type T,T] [--older 7d] [--path TEXT] [--gone]
+programs
+clean     <filters> [--permanent] [--include-changed] [--yes]
+rules     --program P [--yes]
+refresh
+discover  FOLDER
+```
+
+`clean` needs at least one filter, prints the same preview as the window and asks before deleting unless `--yes` is given. It skips unconfirmed discovered items and uses the recycle bin unless `--permanent` is given; where there is no recycle bin (servers), `--permanent` is required.
 
 ## 9. Safety
 
@@ -211,9 +239,11 @@ CacheControl/
   settings.gradle
   DESIGN.md
   src/main/java/cachecontrol/
-    CacheControl.java   // public API (static methods) + main for the standalone window
-    Type.java           // public
-    Tracker.java        // lazy per-program state: recording, saver, heartbeat, exit scan
+    CacheControl.java   // public API (static methods) + main for the standalone window / command line
+    FileKind.java       // public
+    Tracker.java        // lazy per-program state: naming, recording, folding, saver, heartbeat, exit scan
+    Cli.java            // text-mode manager
+    Cleanup.java        // limit / expire rules
     Entry.java          // one file or folder in the index
     Index.java          // load, merge, save, locking
     Json.java           // minimal JSON reader/writer
@@ -231,9 +261,9 @@ CacheControl/
 
 ## 11. Open questions
 
-Everything except `CacheControl` and `Type` is package-private, so the public API stays small.
+Everything except `CacheControl` and `FileKind` is package-private, so the public API stays small.
 
-- GitHub repo: `EngineeringOV/cache-control` (JitPack: `com.github.EngineeringOV:cache-control:<tag>`).
+- GitHub repo: `EngineeringOV/cache-control`, public (JitPack: `com.github.EngineeringOV:cache-control:<tag>`).
 - JSON index or SQLite? JSON is the starting point.
 - Which program goes first? Candidates: `YTV` (downloads, cache) or `MassParser`.
 - Should Discover scan everything under `code/` by default, or only folders you pick?

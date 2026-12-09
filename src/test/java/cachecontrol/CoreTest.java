@@ -37,15 +37,15 @@ class CoreTest {
     @Test
     void classifier() {
         String root = "D:/code/YTV";
-        assertEquals(Type.CRASH_DUMP, Classifier.classify(root + "/hs_err_pid123.log", root));
-        assertEquals(Type.LOG, Classifier.classify(root + "/logs/today.txt", root));
-        assertEquals(Type.CONFIG, Classifier.classify(root + "/config.cfg", root));
-        assertEquals(Type.DEPENDENCY, Classifier.classify(root + "/lib/x.jar", root));
-        assertEquals(Type.BUILD_OUTPUT, Classifier.classify(root + "/build", root));
-        assertEquals(Type.CACHE, Classifier.classify(root + "/.gradle", root));
-        assertEquals(Type.USER_DATA, Classifier.classify(root + "/downloads/a.mp4", root));
+        assertEquals(FileKind.CRASH_DUMP, Classifier.classify(root + "/hs_err_pid123.log", root));
+        assertEquals(FileKind.LOG, Classifier.classify(root + "/logs/today.txt", root));
+        assertEquals(FileKind.CONFIG, Classifier.classify(root + "/config.cfg", root));
+        assertEquals(FileKind.DEPENDENCY, Classifier.classify(root + "/lib/x.jar", root));
+        assertEquals(FileKind.BUILD_OUTPUT, Classifier.classify(root + "/build", root));
+        assertEquals(FileKind.CACHE, Classifier.classify(root + "/.gradle", root));
+        assertEquals(FileKind.USER_DATA, Classifier.classify(root + "/downloads/a.mp4", root));
         // folder names above the program root don't count
-        assertEquals(Type.OTHER, Classifier.classify("D:/out/YTV/videos.json", "D:/out/YTV"));
+        assertEquals(FileKind.OTHER, Classifier.classify("D:/out/YTV/videos.json", "D:/out/YTV"));
     }
 
     @Test
@@ -56,7 +56,7 @@ class CoreTest {
                 exclude presets/**
                 """, tmp);
         String base = PathUtil.norm(tmp);
-        assertEquals(Type.USER_DATA, r.typeFor(base + "/downloads/a/b.mp4"));
+        assertEquals(FileKind.USER_DATA, r.typeFor(base + "/downloads/a/b.mp4"));
         assertTrue(r.excluded(base + "/presets/x.json"));
         assertFalse(r.excluded(base + "/downloads/x"));
         assertNull(r.typeFor(base + "/other.txt"));
@@ -65,11 +65,11 @@ class CoreTest {
     @Test
     void indexMergesTwoWriters() throws Exception {
         Index a = new Index(tmp.resolve("home")), b = new Index(tmp.resolve("home"));
-        a.record("D:/x/shared.bin", false, 10, 1000, Type.CACHE, "A", Entry.Source.RECORDED);
-        a.record("D:/x/only-a.bin", false, 5, 1000, Type.CACHE, "A", Entry.Source.RECORDED);
+        a.record("D:/x/shared.bin", false, 10, 1000, FileKind.CACHE, "A", Entry.Source.RECORDED);
+        a.record("D:/x/only-a.bin", false, 5, 1000, FileKind.CACHE, "A", Entry.Source.RECORDED);
         a.sync();
-        b.record("D:/x/shared.bin", false, 12, 2000, Type.CACHE, "B", Entry.Source.RECORDED);
-        b.record("D:/x/found.log", false, 1, 500, Type.LOG, "B", Entry.Source.DISCOVERED);
+        b.record("D:/x/shared.bin", false, 12, 2000, FileKind.CACHE, "B", Entry.Source.RECORDED);
+        b.record("D:/x/found.log", false, 1, 500, FileKind.LOG, "B", Entry.Source.DISCOVERED);
         b.sync();
         a.sync();
 
@@ -95,10 +95,10 @@ class CoreTest {
         Index idx = new Index(tmp.resolve("home"));
         Path f = Files.writeString(tmp.resolve("cache.bin"), "data");
         long[] sm = PathUtil.sizeAndMtime(f);
-        Entry shared = idx.record(PathUtil.norm(f), false, sm[0], sm[1], Type.CACHE, "A", Entry.Source.RECORDED);
-        idx.record(PathUtil.norm(f), false, sm[0], sm[1], Type.CACHE, "B", Entry.Source.RECORDED);
+        Entry shared = idx.record(PathUtil.norm(f), false, sm[0], sm[1], FileKind.CACHE, "A", Entry.Source.RECORDED);
+        idx.record(PathUtil.norm(f), false, sm[0], sm[1], FileKind.CACHE, "B", Entry.Source.RECORDED);
         Path gitDir = Files.createDirectories(tmp.resolve("repo/.git"));
-        idx.record(PathUtil.norm(gitDir.resolve("HEAD")), false, 1, 1, Type.OTHER, "A", Entry.Source.RECORDED);
+        idx.record(PathUtil.norm(gitDir.resolve("HEAD")), false, 1, 1, FileKind.OTHER, "A", Entry.Source.RECORDED);
         Files.writeString(gitDir.resolve("HEAD"), "x");
 
         List<Deleter.Item> plan = Deleter.plan(idx.entries(), "A", idx);

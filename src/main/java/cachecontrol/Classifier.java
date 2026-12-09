@@ -28,7 +28,7 @@ final class Classifier {
      * @param root program root (normalized) or null; folder names are only matched below it, so a project that
      *             itself lives under a "bin" or "out" folder isn't misread
      */
-    static Type classify(String path, String root) {
+    static FileKind classify(String path, String root) {
         String rel = PathUtil.relativeOrFull(path, root).toLowerCase(Locale.ROOT);
         String[] segs = rel.split("/");
         String name = segs[segs.length - 1];
@@ -36,20 +36,20 @@ final class Classifier {
         String ext = dot > 0 ? name.substring(dot + 1) : "";
 
         if ((name.startsWith("hs_err_pid") && ext.equals("log")) || ext.equals("dmp") || ext.equals("mdmp")
-                || name.startsWith("replay_pid")) return Type.CRASH_DUMP;
-        if (ext.equals("log") || hasSeg(segs, "logs") || hasSeg(segs, "log")) return Type.LOG;
+                || name.startsWith("replay_pid")) return FileKind.CRASH_DUMP;
+        if (ext.equals("log") || hasSeg(segs, "logs") || hasSeg(segs, "log")) return FileKind.LOG;
         if (CONFIG_EXT.contains(ext) || hasSeg(segs, "config") || hasSeg(segs, ".config") || name.startsWith("settings."))
-            return Type.CONFIG;
-        if (DEP_EXT.contains(ext) || hasAny(segs, DEP_DIRS)) return Type.DEPENDENCY;
-        if (ext.equals("class") || hasAny(segs, BUILD_DIRS)) return Type.BUILD_OUTPUT;
-        if (ext.equals("cache") || hasAny(segs, CACHE_DIRS)) return Type.CACHE;
-        if (ext.equals("tmp") || hasAny(segs, TEMP_DIRS)) return Type.TEMP;
-        if (hasSeg(segs, "downloads")) return Type.USER_DATA;
+            return FileKind.CONFIG;
+        if (DEP_EXT.contains(ext) || hasAny(segs, DEP_DIRS)) return FileKind.DEPENDENCY;
+        if (ext.equals("class") || hasAny(segs, BUILD_DIRS)) return FileKind.BUILD_OUTPUT;
+        if (ext.equals("cache") || hasAny(segs, CACHE_DIRS)) return FileKind.CACHE;
+        if (ext.equals("tmp") || hasAny(segs, TEMP_DIRS)) return FileKind.TEMP;
+        if (hasSeg(segs, "downloads")) return FileKind.USER_DATA;
         // locations outside the program folder
-        if (LOCALAPPDATA != null && PathUtil.isUnder(path, LOCALAPPDATA)) return Type.CACHE;
-        if (TMP != null && PathUtil.isUnder(path, TMP)) return Type.TEMP;
-        if (APPDATA != null && PathUtil.isUnder(path, APPDATA)) return Type.CONFIG;
-        return Type.OTHER;
+        if (LOCALAPPDATA != null && PathUtil.isUnder(path, LOCALAPPDATA)) return FileKind.CACHE;
+        if (TMP != null && PathUtil.isUnder(path, TMP)) return FileKind.TEMP;
+        if (APPDATA != null && PathUtil.isUnder(path, APPDATA)) return FileKind.CONFIG;
+        return FileKind.OTHER;
     }
 
     private static boolean hasSeg(String[] segs, String s) {
